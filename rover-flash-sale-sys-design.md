@@ -12,6 +12,8 @@ The system must handle a massive number of concurrent purchase requests while gu
 - Consistent inventory across concurrent requests.
 - Graceful handling of failures, retries and duplicate requests.
 
+
+
 ## 2. System Requirements
 
 ### Functional Requirements
@@ -32,60 +34,77 @@ The system must handle a massive number of concurrent purchase requests while gu
 - Maintain availability during traffic spikes.
 
 
+
 ## 3. User Journey
 
 ### Step 1: User visits the concert page
-
 - User opens the concert details page.
 - Frontend fetches event information, ticket prices and general availability.
 - The system displays the upcoming sale date and time.
 
 ### Step 2: User enters the waiting room
-
-- Before the sale begins, users can join a virtual waiting room.
-- The system manages incoming traffic and controls how many users can proceed to the purchase flow.
-- Users receive a position or admission status.
+- Users join a virtual waiting room before the sale begins.
+- The system manages incoming traffic and prevents the purchase API from being overwhelmed.
+- Users receive a waiting status.
 
 ### Step 3: Flash sale begins
+- Users already in the waiting room receive randomly assigned queue positions.
+- Users arriving after the sale begins join the back of the queue (FIFO).
+- The admission controller gradually allows users into the purchase flow.
+- Admitted users receive a time-limited admission token.
 
-- At the scheduled time, eligible users are admitted into the purchasing flow.
-- The frontend enables ticket selection.
-- Users can select their desired ticket quantity.
+### Step 4: User selects tickets
+- The frontend verifies the admission token.
+- The user selects the desired ticket quantity.
 
-### Step 4: User initiates a purchase
+### Step 5: User initiates a purchase
+- User clicks Buy.
+- Frontend sends a purchase request containing the event ID, requested ticket quantity and an idempotency key.
+- The admission token is included for backend verification.
 
-- User selects the number of tickets and clicks the Buy button.
-- Frontend sends a purchase request to the backend.
-- The request includes the event ID, requested ticket quantity and an idempotency key.
-
-### Step 5: Inventory reservation
-
-- Backend validates the purchase request.
+### Step 6: Inventory reservation
+- Backend validates the purchase request and admission token.
 - Redis atomically checks available inventory and attempts to reserve the requested quantity.
 - If sufficient inventory exists, the reservation succeeds.
-- Otherwise, the request is rejected because tickets are unavailable.
+- Otherwise, the request is rejected.
 
-### Step 6: Order processing
-
+### Step 7: Order processing
 - Successful reservations generate order-related events.
 - Events are published to Kafka for asynchronous processing.
 - Background workers consume these events and persist order information in PostgreSQL.
 
-### Step 7: Purchase status
-
-- Frontend receives or retrieves the purchase status.
+### Step 8: Purchase status
+- Frontend retrieves the purchase status.
 - The user sees whether their reservation is pending, confirmed or rejected.
-- Successful purchases proceed to the confirmation/payment flow.
 
-### Step 8: Final confirmation
+### Step 9: Final confirmation
+- Once payment and order processing are complete, the user receives an order confirmation.
 
-- Once the required processing is complete, the user receives an order confirmation.
-- The system updates the order status and makes the confirmation available to the user.
-
-### Step 9: Sale completion
-
-- Once all 10,000 tickets have been successfully reserved, further purchase requests are rejected.
+### Step 10: Sale completion
+- Once all 10,000 tickets have been reserved, further purchase requests are rejected.
 - The frontend displays a sold-out status.
+
+
+
+## 4. Waiting Room Architecture
+
+### Queue Management
+- Users join the waiting room before the sale begins.
+- At sale start, existing users receive randomized queue positions.
+- Late arrivals are appended to the end of the queue using FIFO ordering.
+
+### Admission Control
+- An admission controller releases users gradually.
+- Admission rates are controlled based on backend processing capacity.
+- Admitted users receive time-limited admission tokens.
+- The backend validates these tokens before accepting purchase requests.
+
+### Responsibilities
+- Queue Manager: Maintains queue membership and ordering.
+- Admission Controller: Controls the rate of admission.
+- Admission Token: Verifies permission to enter the purchase flow.
+
+
 
 ## 4. High-Level Architecture
 

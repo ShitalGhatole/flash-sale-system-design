@@ -35,21 +35,37 @@ flowchart LR
         LUA --> HOLD
     end
 
-    subgraph EVENTS["5. Asynchronous Processing"]
-        K["Kafka"]
-        W["Order Worker"]
+    subgraph DATA["5. Persistent Storage"]
+        PG[("PostgreSQL<br/>Reservations, Orders & Payments")]
+        OUTBOX["Transactional Outbox"]
+        PG --> OUTBOX
     end
 
-    subgraph PAYMENT["6. Payment Processing"]
+    subgraph EVENTS["6. Asynchronous Processing"]
+        PUB["Outbox Publisher"]
+        K[("Kafka")]
+        W["Order Worker"]
+        OUTBOX --> PUB
+        PUB --> K
+        K --> W
+    end
+
+    subgraph PAYMENT["7. Payment Processing"]
         PO["Payment Service"]
         PGW["External Payment Gateway"]
-        STATUS{"Payment successful?"}
+        WEBHOOK["Payment Webhook"]
         PO --> PGW
-        PGW --> STATUS
+        PGW --> WEBHOOK
     end
 
-    subgraph DATA["7. Persistent Storage"]
-        PG[("PostgreSQL<br/>Orders & Payments")]
+    subgraph REC["8. Reconciliation & Recovery"]
+        RW["Reconciliation Worker"]
+        CHECK{"Inventory consistent?"}
+        ALERT["Log discrepancy & alert"]
+        REPAIR["Validate and repair inventory"]
+        RW --> CHECK
+        CHECK -->|No| ALERT
+        ALERT --> REPAIR
     end
 
     RL --> API
@@ -60,21 +76,23 @@ flowchart LR
     TOKEN --> API
 
     API --> LUA
-    HOLD --> K
-    K --> W
-    W --> PG
+    API --> PG
     W --> PO
+    WEBHOOK --> PG
+    WEBHOOK --> API
 
-    STATUS -->|Yes| PG
-    STATUS -->|No / Failed| FAIL["Mark payment failed"]
-    STATUS -->|Abandoned / Timeout| EXP["Reservation expiry handler"]
-
-    FAIL --> EXP
-    EXP --> RELEASE["Release reserved inventory"]
+    HOLD --> EXP["Reservation Expiry Handler"]
+    EXP --> PG
+    EXP --> RELEASE["Atomic Inventory Release"]
     RELEASE --> RI
 
-    PG --> CONF["Order confirmation"]
+    PG --> RW
+    RI --> RW
+    REPAIR --> RI
+
+    PG --> CONF["Order Confirmation"]
     CONF --> API
     API --> U
+
 
 ```

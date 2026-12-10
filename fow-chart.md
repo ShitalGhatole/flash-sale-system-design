@@ -3,10 +3,10 @@
 config:
   layout: dagre
 ---
-flowchart LR
-    U["Users / Customers"]
 
-    CDN["CDN<br/>Static Assets"]
+flowchart LR
+    U["User"] --> CDN["CDN<br/>Static Assets"]
+    U --> LB
 
     subgraph EDGE["1. Traffic Management"]
         LB["Load Balancer / API Gateway"]
@@ -18,45 +18,63 @@ flowchart LR
         API["Backend API"]
         WAIT["Waiting Room Service"]
         ADMIT["Admission Controller"]
+        API --> WAIT
+        WAIT --> ADMIT
     end
 
     subgraph QUEUE["3. Queue Management"]
-        REDIS_Q[("Redis · Waiting Queue")]
+        RQ[("Redis · Waiting Queue")]
         TOKEN["Admission Tokens"]
     end
 
     subgraph INVENTORY["4. Inventory Management"]
-        REDIS_I[("Redis · Inventory")]
-        LUA["Lua · Atomic Reservation"]
+        LUA["Redis Lua · Atomic Reservation"]
+        RI[("Redis · Inventory")]
+        HOLD["Temporary Inventory Hold<br/>5-minute expiry"]
+        LUA <--> RI
+        LUA --> HOLD
     end
 
     subgraph EVENTS["5. Asynchronous Processing"]
-        KAFKA[("Apache Kafka")]
-        WORKER["Order Workers"]
+        K["Kafka"]
+        W["Order Worker"]
     end
 
-    subgraph DATA["6. Persistent Storage"]
-        PG[("PostgreSQL")]
+    subgraph PAYMENT["6. Payment Processing"]
+        PO["Payment Service"]
+        PGW["External Payment Gateway"]
+        STATUS{"Payment successful?"}
+        PO --> PGW
+        PGW --> STATUS
     end
 
-    U --> CDN
-    CDN --> U
+    subgraph DATA["7. Persistent Storage"]
+        PG[("PostgreSQL<br/>Orders & Payments")]
+    end
 
-    U --> LB
     RL --> API
-
     API --> WAIT
-    WAIT <--> REDIS_Q
+    WAIT <--> RQ
     WAIT --> ADMIT
     ADMIT --> TOKEN
     TOKEN --> API
 
     API --> LUA
-    LUA <--> REDIS_I
-    LUA --> KAFKA
-    KAFKA --> WORKER
-    WORKER --> PG
-    PG --> API
+    HOLD --> K
+    K --> W
+    W --> PG
+    W --> PO
 
+    STATUS -->|Yes| PG
+    STATUS -->|No / Failed| FAIL["Mark payment failed"]
+    STATUS -->|Abandoned / Timeout| EXP["Reservation expiry handler"]
+
+    FAIL --> EXP
+    EXP --> RELEASE["Release reserved inventory"]
+    RELEASE --> RI
+
+    PG --> CONF["Order confirmation"]
+    CONF --> API
     API --> U
+
 ```

@@ -1,5 +1,5 @@
 ```mermaid
-  ---
+---
 config:
   layout: dagre
 ---
